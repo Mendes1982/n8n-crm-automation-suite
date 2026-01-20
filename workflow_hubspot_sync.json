@@ -1,0 +1,77 @@
+{
+  "name": "HubSpot to Postgres Sync",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Start",
+      "type": "n8n-nodes-base.start",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook-crm-update",
+        "responseMode": "lastNode"
+      },
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Data Transformation Layer\nconst items = $input.all();\nreturn items.map(item => {\n  return {\n    json: {\n      email: item.json.body.email,\n      name: item.json.body.firstname + ' ' + item.json.body.lastname,\n      status: item.json.body.lifecyclestage || 'lead',\n      updated_at: new Date().toISOString()\n    }\n  }\n});"
+      },
+      "name": "Data Transformer (JS)",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO users (email, full_name, status, last_update) VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO UPDATE SET status = $3, last_update = $4;"
+      },
+      "name": "Postgres Upsert",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json[\"status\"]}}",
+              "value2": "customer"
+            }
+          ]
+        }
+      },
+      "name": "Is Customer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "channel": "slack-alerts",
+        "text": "New Customer Synced: {{$json[\"email\"]}}",
+        "attachments": [],
+        "otherOptions": {}
+      },
+      "name": "Slack Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 1,
+      "position": [1250, 200]
+    }
+  ],
+  "connections": {
+    "Start": { "main": [ [ { "node": "Webhook Trigger", "type": "main", "index": 0 } ] ] },
+    "Webhook Trigger": { "main": [ [ { "node": "Data Transformer (JS)", "type": "main", "index": 0 } ] ] },
+    "Data Transformer (JS)": { "main": [ [ { "node": "Postgres Upsert", "type": "main", "index": 0 } ] ] },
+    "Postgres Upsert": { "main": [ [ { "node": "Is Customer?", "type": "main", "index": 0 } ] ] },
+    "Is Customer?": { "main": [ [ { "node": "Slack Alert", "type": "main", "index": 0 } ] ] }
+  }
+}
